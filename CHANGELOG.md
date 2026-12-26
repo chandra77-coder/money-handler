@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.9.0] - 2026-12-26
+
+### Fixed
+- **Restored the original, clean app design** - Reverted an unreleased experimental redesign (the "Cyber-Glass UI" with the Neural Command Bar and Wealth Trajectory forecasting widget) that had replaced the app's regular interface. Dashboard, Manage Accounts, UPI Manage, and Manage Categories are back to their simple, standard layouts, with all "add" controls in place.
+- **Month filter on the Transactions tab** - Selecting a past month now correctly shows that month's entries. Previously, the app silently moved every transaction older than the current month out of the live list on each app open, so picking any past month showed nothing. Nothing was deleted: any previously hidden transactions have been merged back in, and the Settings "Monthly History" view now always reflects the same live transaction list.
+- **Android CI build** - Fixed the Android SDK installation step in the build workflow so release builds succeed again.
+
 ## [1.8.0] - 2026-07-18
 
 ### Added

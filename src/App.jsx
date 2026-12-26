@@ -3033,7 +3033,7 @@ function SettingsSheet({
           </div>
         )}
         {menuRow("🗑","Clear All Data","Reset app to fresh state","cleardata")}
-        {menuRow("ℹ️","About","Version 2.4.0", null)}
+        {menuRow("ℹ️","About","Version 2.9.0", null)}
 
       </div>
 
