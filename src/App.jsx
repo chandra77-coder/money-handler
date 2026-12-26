@@ -2187,13 +2187,18 @@ function CategoryManager({ categories, setCategories, setTrash, T, R, SH }) {
   };
 
   const addCategory = (type) => {
-    if (!addForm.l.trim() || !addForm.icon.trim()) return;
+    const name = addForm.l.trim();
+    if (!name) {
+      alert("Please enter a category name first.");
+      return;
+    }
+    const icon = addForm.icon.trim() || "🏷️"; // icon is optional — default to a tag icon
     // Prevent duplicates
-    if (categories[type].some(c => c.l.toLowerCase() === addForm.l.trim().toLowerCase())) {
+    if (categories[type].some(c => c.l.toLowerCase() === name.toLowerCase())) {
       alert("This category already exists!");
       return;
     }
-    setCategories({...categories, [type]: [...categories[type], addForm]});
+    setCategories({...categories, [type]: [...categories[type], { l: name, icon }]});
     setAddForm({l:"", icon:""});
   };
 
@@ -2232,7 +2237,7 @@ function CategoryManager({ categories, setCategories, setTrash, T, R, SH }) {
       <div style={{background:T.card,borderRadius:12,padding:"14px",marginTop:10,boxShadow:SH.soft}}>
         <div style={{fontSize:13,fontWeight:700,color:T.ink,marginBottom:12}}>Add New Category</div>
         <div style={{display:"flex",gap:8,marginBottom:12}}>
-          <input type="text" value={addForm.icon} onChange={e => setAddForm({...addForm, icon: e.target.value})} placeholder="Icon (e.g. 🍔)" style={{width:45,padding:"8px",borderRadius:8,border:`1px solid ${T.line}`,textAlign:"center",fontSize:16}}/>
+          <input type="text" value={addForm.icon} onChange={e => setAddForm({...addForm, icon: e.target.value})} placeholder="🍔" title="Optional" style={{width:45,padding:"8px",borderRadius:8,border:`1px solid ${T.line}`,textAlign:"center",fontSize:16}}/>
           <input type="text" value={addForm.l} onChange={e => setAddForm({...addForm, l: e.target.value})} placeholder="Category Name" style={{flex:1,padding:"8px 12px",borderRadius:8,border:`1px solid ${T.line}`,fontSize:13}}/>
         </div>
         <div style={{display:"flex",gap:8}}>
