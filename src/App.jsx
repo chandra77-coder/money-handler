@@ -77,7 +77,7 @@
  *    - Background: deep charcoal-teal app shell with glass cards
  */
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 
 // ─── THEME ──────────────────────────────────────────────────────────────────
 // Central design tokens. Only visual values — no business logic lives here.
@@ -2580,6 +2580,20 @@ function SettingsSheet({
 
   const toggle = (key) => { setSection(prev => prev === key ? null : key); setSubSection(null); };
 
+  // Monthly History is derived straight from the live transaction list, grouped
+  // by month, so it's always consistent with everything else in the app and
+  // never depends on a separately-archived copy of the data.
+  const derivedMonthlyHistory = useMemo(() => {
+    const groups = {};
+    transactions.forEach(t => {
+      const key = (t.date || "").slice(0, 7);
+      if (!key) return;
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(t);
+    });
+    return groups;
+  }, [transactions]);
+
   // Monthly History state
   const [historyMonth, setHistoryMonth] = useState(null); // selected month key "YYYY-MM"
   const [historyTxFilter, setHistoryTxFilter] = useState("all"); // all|income|expense|transfer
@@ -2651,7 +2665,21 @@ function SettingsSheet({
         if (data.categories)                  setCategories(data.categories);
         if (Array.isArray(data.workNames))    setWorkNames(data.workNames);
         if (Array.isArray(data.workRecords))  setWorkRecords(data.workRecords);
-        if (data.monthlyHistory && typeof data.monthlyHistory==="object") setMonthlyHistory(data.monthlyHistory);
+        // Older backups may carry a separate archived-history blob. Fold any
+        // transactions from it into the live list (de-duplicated by id) so
+        // nothing from the backup goes missing — the Monthly History browser
+        // now derives its view from `transactions` directly.
+        if (data.monthlyHistory && typeof data.monthlyHistory === "object") {
+          const archivedTxns = Object.values(data.monthlyHistory).flat().filter(Boolean);
+          if (archivedTxns.length) {
+            setTransactions(prev => {
+              const base = Array.isArray(data.transactions) ? data.transactions : prev;
+              const existingIds = new Set(base.map(t => t.id));
+              const toAdd = archivedTxns.filter(t => t && !existingIds.has(t.id));
+              return toAdd.length ? [...base, ...toAdd] : base;
+            });
+          }
+        }
         setBackupMsg({type:"ok", text:"Backup restored successfully."});
       } catch (err) {
         setBackupMsg({type:"err", text:"Couldn't read that file — is it a backup exported from this app?"});
@@ -2830,7 +2858,7 @@ function SettingsSheet({
           <div style={{padding:"0 4px 10px"}}>
             {historyMonth ? (() => {
               // ── SINGLE MONTH VIEW ──
-              const txns = (monthlyHistory[historyMonth] || []);
+              const txns = (derivedMonthlyHistory[historyMonth] || []);
               const [yr, mo] = historyMonth.split("-");
               const label = new Date(parseInt(yr), parseInt(mo)-1).toLocaleString("default",{month:"long",year:"numeric"});
               const income   = txns.filter(t=>t.type==="income").reduce((s,t)=>s+(parseFloat(t.amount)||0),0);
@@ -2899,7 +2927,7 @@ function SettingsSheet({
               );
             })() : (() => {
               // ── MONTH LIST VIEW ──
-              const months = Object.keys(monthlyHistory).sort((a,b)=>b.localeCompare(a));
+              const months = Object.keys(derivedMonthlyHistory).sort((a,b)=>b.localeCompare(a));
               if (months.length===0) return (
                 <div style={{textAlign:"center",padding:"24px 0",color:T.inkSoft}}>
                   <div style={{fontSize:32,marginBottom:8}}>📭</div>
@@ -2908,7 +2936,7 @@ function SettingsSheet({
                 </div>
               );
               return months.map(key => {
-                const txns   = monthlyHistory[key]||[];
+                const txns   = derivedMonthlyHistory[key]||[];
                 const income  = txns.filter(t=>t.type==="income").reduce((s,t)=>s+(parseFloat(t.amount)||0),0);
                 const expense = txns.filter(t=>t.type==="expense").reduce((s,t)=>s+(parseFloat(t.amount)||0),0);
                 const net     = income - expense;
@@ -3628,25 +3656,26 @@ export default function App() {
 
   useEffect(()=>{ if (!pinEnabled) setUnlocked(true); },[pinEnabled]);
 
-  // Auto-archive: when a new month starts, move past months to history
+  // One-time migration: fold any previously auto-archived months back into the
+  // live transaction list. Older builds moved every past-month transaction out
+  // of `transactions` into a separate `monthlyHistory` bucket as soon as a new
+  // calendar month started. That silently broke month filtering everywhere
+  // else in the app (the Transactions tab's month picker only ever reads
+  // `transactions`, so any archived month showed up empty). Nothing is
+  // deleted here — archived transactions are merged back in, de-duplicated by
+  // id, and the "Monthly History" browser in Settings now derives its view
+  // straight from `transactions` instead of this separate store, so this can
+  // safely be retired going forward.
   useEffect(() => {
-    const currentMonth = todayStr().slice(0, 7); // "YYYY-MM"
-    const pastTxns = transactions.filter(t => (t.date || "").slice(0, 7) < currentMonth);
-    if (pastTxns.length === 0) return;
-
-    setMonthlyHistory(prev => {
-      const updated = { ...prev };
-      pastTxns.forEach(t => {
-        const monthKey = (t.date || "").slice(0, 7);
-        if (!updated[monthKey]) updated[monthKey] = [];
-        if (!updated[monthKey].find(x => x.id === t.id)) {
-          updated[monthKey] = [...updated[monthKey], t];
-        }
-      });
-      return updated;
+    const archivedTxns = Object.values(monthlyHistory || {}).flat().filter(Boolean);
+    if (archivedTxns.length === 0) return;
+    setTransactions(prev => {
+      const existingIds = new Set(prev.map(t => t.id));
+      const toAdd = archivedTxns.filter(t => t && !existingIds.has(t.id));
+      return toAdd.length ? [...prev, ...toAdd] : prev;
     });
-    setTransactions(prev => prev.filter(t => (t.date || "").slice(0, 7) >= currentMonth));
-  }, []);
+    setMonthlyHistory({});
+  }, []); // eslint-disable-line
 
   // Listen to system theme changes if system theme is selected
   useEffect(() => {
