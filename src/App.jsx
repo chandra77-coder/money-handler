@@ -197,8 +197,20 @@ const fmtDateLong = (dateStr) => {
   return new Date(dateStr + "T00:00:00").toLocaleDateString("en-IN", { day:"numeric", month:"long", year:"numeric" });
 };
 const fmtTime = (ms) => ms ? new Date(ms).toLocaleTimeString("en-IN", { hour:"numeric", minute:"2-digit", hour12:true }) : null;
-const todayStr = () => new Date().toISOString().slice(0, 10);
-const yesterdayStr = () => new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+// Always use the DEVICE'S OWN LOCAL date, never UTC. toISOString() converts to
+// UTC first, which silently shifts the date backward for any timezone ahead of
+// UTC (like India, UTC+5:30) during the first few hours after midnight — a
+// transaction added at 1 AM could get stamped with yesterday's date, and if
+// that's the 1st of the month, it would get miscounted into the wrong month
+// entirely. toLocalYMD reads the date the phone itself is showing, directly.
+const toLocalYMD = (d) => {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+};
+const todayStr = () => toLocalYMD(new Date());
+const yesterdayStr = () => { const d = new Date(); d.setDate(d.getDate() - 1); return toLocalYMD(d); };
 const monthYearStr = () => new Date().toLocaleDateString("en-US",{month:"long",year:"numeric"}).toUpperCase();
 const sortByDateDesc = (list) => [...list].sort((a,b)=> (b.date||"").localeCompare(a.date||"") || b.id-a.id);
 
@@ -334,7 +346,7 @@ function getNextDue(fromDate, frequency) {
   if (frequency === "weekly")  d.setDate(d.getDate() + 7);
   if (frequency === "monthly") d.setMonth(d.getMonth() + 1);
   if (frequency === "yearly")  d.setFullYear(d.getFullYear() + 1);
-  return d.toISOString().slice(0, 10);
+  return toLocalYMD(d);
 }
 
 const FREQUENCIES = ["daily", "weekly", "monthly", "yearly"];
@@ -739,12 +751,20 @@ function Dashboard({ transactions, setTransactions, setTrash, loans, accounts, c
   };
 
 
-  // Totals — transfers excluded from income/expense counters.
-  // Only count transactions whose account still exists, so these totals
-  // stay consistent with Total Available (which only sums existing accounts).
+  // Totals shown under the "<Month> <Year>" header — these must reflect THAT
+  // month only, computed fresh from the stored transactions every render, so
+  // they can never drift out of sync with what's actually saved. (They used
+  // to sum every transaction ever recorded, in every month, which is why the
+  // figure shown here could be bigger than what a given month's entries add
+  // up to — it silently included every earlier month's activity too.)
+  // Transfers are excluded from income/expense counters. Only count
+  // transactions whose account still exists, so these totals stay consistent
+  // with Total Available (which only sums existing accounts).
   const validAccountNames = new Set(accounts.map(a=>a.name));
-  const totalIncome  = transactions.filter(t=>t.type==="income"  && validAccountNames.has(t.account)).reduce((s,t)=>s+t.amount,0);
-  const totalExpense = transactions.filter(t=>t.type==="expense" && validAccountNames.has(t.account)).reduce((s,t)=>s+t.amount,0);
+  const currentMonthKey = todayStr().slice(0, 7); // "YYYY-MM", from the device's own local date
+  const isCurrentMonth = (t) => (t.date || "").slice(0, 7) === currentMonthKey;
+  const totalIncome  = transactions.filter(t=>t.type==="income"  && validAccountNames.has(t.account) && isCurrentMonth(t)).reduce((s,t)=>s+t.amount,0);
+  const totalExpense = transactions.filter(t=>t.type==="expense" && validAccountNames.has(t.account) && isCurrentMonth(t)).reduce((s,t)=>s+t.amount,0);
 
   // Per-account live balances
   const accountBalances = calcAccountBalances(accounts, transactions);
