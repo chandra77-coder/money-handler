@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.10.0] - 2026-12-27
+
+### Fixed
+- **Manage Categories "Add"** - The icon box next to the category name was required with no indication or error when left blank, so tapping "+ Add" silently did nothing. Icon is now optional (defaults to a generic tag icon).
+- **Home screen Income/Expense totals** - Were summing every transaction ever recorded instead of just the displayed month, so the figure shown could be larger than what that month's entries actually add up to. Now scoped to the current month, computed fresh from stored transactions every time.
+- **Device date handling** - `todayStr()` and related date logic used UTC instead of the phone's local time, which could misdate a transaction added in the early hours after midnight (relevant for India, UTC+5:30) and push it into the wrong month. Now reads the device's own local date directly.
+- **Loans "I Owe Them" / "They Owe Me"** - Counted a pending loan's full original amount even after partial payments had already been made against it. Now uses the actual remaining balance.
+- **Work tab "Work Balance"** - Was counting unpaid work as if it had already been collected. Now only paid work counts toward the balance, and the total is computed fresh from the records every time instead of a separately-tracked running number that could drift.
+
 ## [2.9.0] - 2026-12-26
 
 ### Fixed
