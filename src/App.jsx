@@ -996,8 +996,12 @@ function Dashboard({ transactions, setTransactions, setTrash, loans, accounts, c
           const pendingGave = loans.filter(l=>l.type==="gave"&&l.status==="pending");
           const pendingTook = loans.filter(l=>l.type==="took"&&l.status==="pending");
           if (pendingGave.length===0&&pendingTook.length===0) return null;
-          const totalGave = pendingGave.reduce((s,l)=>s+l.amount,0);
-          const totalTook = pendingTook.reduce((s,l)=>s+l.amount,0);
+          // Use what's actually still outstanding (original amount minus any
+          // partial payments already made), not the full original amount —
+          // a loan can be "pending" while partially paid off.
+          const remaining = (l) => l.amount - (l.payments||[]).reduce((s,p)=>s+p.amount,0);
+          const totalGave = pendingGave.reduce((s,l)=>s+remaining(l),0);
+          const totalTook = pendingTook.reduce((s,l)=>s+remaining(l),0);
           return (
             <div style={{background:T.card,borderRadius:R.lg,padding:"14px",marginBottom:14,boxShadow:SH.card}}>
               <div style={{fontSize:13,fontWeight:700,color:T.ink,marginBottom:12}}>🤝 Loan Snapshot</div>
@@ -1467,8 +1471,12 @@ function Loans({ loans, setLoans, setTrash }) {
     }
   };
 
-  const totalTook = loans.filter(l=>l.type==="took"&&l.status==="pending").reduce((s,l)=>s+l.amount,0);
-  const totalGave = loans.filter(l=>l.type==="gave"&&l.status==="pending").reduce((s,l)=>s+l.amount,0);
+  // Use what's actually still outstanding (original amount minus any partial
+  // payments already made), not the full original amount — a loan can be
+  // "pending" while partially paid off.
+  const remainingLoanAmt = (l) => l.amount - (l.payments||[]).reduce((s,p)=>s+p.amount,0);
+  const totalTook = loans.filter(l=>l.type==="took"&&l.status==="pending").reduce((s,l)=>s+remainingLoanAmt(l),0);
+  const totalGave = loans.filter(l=>l.type==="gave"&&l.status==="pending").reduce((s,l)=>s+remainingLoanAmt(l),0);
   const net       = totalGave - totalTook;
 
   const visible = loans
@@ -1754,11 +1762,6 @@ function genWorkCode(existingCodes) {
 const makeEmptyWork = () => ({ type: "work", name: "", customer: "", code: "", status: "unpaid", amount: "", method: "Cash", date: todayStr(), photo: null });
 const EMPTY_WORK = makeEmptyWork(); // static fallback
 
-// Spend totals are adjusted by the amount delta on edits. This prevents an edit
-// from deducting the entire new amount a second time.
-const applySpendAmountChange = (currentTotal, oldAmount, newAmount) =>
-  currentTotal - (newAmount - oldAmount);
-
 function Work({ workRecords, setWorkRecords, workNames }) {
   const [search, setSearch] = useState("");
   const [showSheet, setShowSheet] = useState(false);
@@ -1767,16 +1770,17 @@ function Work({ workRecords, setWorkRecords, workNames }) {
   const [delId, setDelId] = useState(null);
   const [viewPhoto, setViewPhoto] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
-  const getWorkBalance = records => records.reduce((total, record) =>
-    total + (record.type === "spend" ? -(Number(record.amount) || 0) : (Number(record.amount) || 0)), 0
-  );
-  const [workBalance, setWorkBalance] = useState(() => getWorkBalance(workRecords));
-
-  // Keep the displayed total correct if records are restored from backup or
-  // otherwise changed outside this component.
-  useEffect(() => {
-    setWorkBalance(getWorkBalance(workRecords));
-  }, [workRecords]);
+  // Work Balance = money actually collected. Spends always subtract; a work
+  // record only adds once it's marked "paid" — an unpaid job is shown
+  // separately (see UNPAID below) and must not be counted here yet, or the
+  // balance would include money you haven't actually received. Computed fresh
+  // from workRecords every render, so it can never drift out of sync with
+  // what's actually stored (no separately-tracked running total to go stale).
+  const workBalance = useMemo(() => workRecords.reduce((total, record) => {
+    if (record.type === "spend") return total - (Number(record.amount) || 0);
+    if (record.type === "work" && record.status === "paid") return total + (Number(record.amount) || 0);
+    return total;
+  }, 0), [workRecords]);
 
   const handleSearch = (e) => {
     const v = e.target.value;
@@ -1834,33 +1838,14 @@ function Work({ workRecords, setWorkRecords, workNames }) {
     const parsedAmount = parseFloat(form.amount) || 0;
     const entry = { ...form, amount: parsedAmount, code: form.code || "" };
     if (editId) {
-      const oldRecord = workRecords.find(record => record.id === editId);
-      const oldAmount = Number(oldRecord?.amount) || 0;
-      if (entry.type === "spend") {
-        // Update the balance by only the change from the old spend to the new spend.
-        setWorkBalance(currentTotal => applySpendAmountChange(currentTotal, oldAmount, parsedAmount));
-      } else {
-        setWorkBalance(currentTotal => currentTotal + (parsedAmount - oldAmount));
-      }
       setWorkRecords(prev => prev.map(w => w.id === editId ? { ...entry, id: editId } : w));
     } else {
-      if (entry.type === "spend") {
-        // First-time spend: deduct the full amount because there is no old amount.
-        setWorkBalance(currentTotal => applySpendAmountChange(currentTotal, 0, parsedAmount));
-      } else {
-        setWorkBalance(currentTotal => currentTotal + parsedAmount);
-      }
       setWorkRecords(prev => [{ ...entry, id: Date.now() }, ...prev]);
     }
     setShowSheet(false); setEditId(null);
   };
 
   const remove = (id) => {
-    const record = workRecords.find(item => item.id === id);
-    if (record) {
-      const amount = Number(record.amount) || 0;
-      setWorkBalance(currentTotal => record.type === "spend" ? currentTotal + amount : currentTotal - amount);
-    }
     setWorkRecords(prev => prev.filter(w => w.id !== id));
     setDelId(null);
   };
