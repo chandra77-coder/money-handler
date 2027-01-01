@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "226259602061",
+    "project_id": "m-handlar",
+    "storage_bucket": "m-handlar.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:226259602061:android:a4f6b307de64451204f0c4",
+        "android_client_info": {
+          "package_name": "M.MONEY.HANDLAR"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "226259602061-lfr3f2e0lff0m1icjcpusotr5vkf3rtd.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDNdIY3-MJPwSYpnzBFN9FxwllliaHRmwo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "226259602061-lfr3f2e0lff0m1icjcpusotr5vkf3rtd.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
