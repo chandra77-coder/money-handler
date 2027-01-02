@@ -11,10 +11,10 @@
 // (local storage only, no login screen).
 // ─────────────────────────────────────────────────────────────────────────────
 export const firebaseConfig = {
-  apiKey: "PASTE_YOUR_WEB_API_KEY",
+  apiKey: "AIzaSyDlDrTu3Stc3Tcmekq-9pCJ_ylrVL-iKfU",
   authDomain: "m-handlar.firebaseapp.com",
   projectId: "m-handlar",
   storageBucket: "m-handlar.firebasestorage.app",
   messagingSenderId: "226259602061",
-  appId: "PASTE_YOUR_WEB_APP_ID",
+  appId: "1:226259602061:web:91f7149d8c4f5e9204f0c4",
 };
