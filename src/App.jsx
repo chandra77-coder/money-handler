@@ -77,7 +77,11 @@
  *    - Background: deep charcoal-teal app shell with glass cards
  */
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
+import {
+  cloudConfigured, cloudReady, cloudPush, cloudSubscribe,
+  subscribeStatus, signOutUser,
+} from "./cloud";
 
 // ─── THEME ──────────────────────────────────────────────────────────────────
 // Central design tokens. Only visual values — no business logic lives here.
@@ -364,11 +368,17 @@ function useLS(key, defaultVal) {
       return stored !== null ? JSON.parse(stored) : defaultVal;
     } catch { return defaultVal; }
   });
+  // Always read the newest value (so two quick updates in a row don't overwrite each other)
+  const valRef = useRef(val);
   const set = (v) => {
-    const next = typeof v === "function" ? v(val) : v;
+    const next = typeof v === "function" ? v(valRef.current) : v;
+    valRef.current = next;
     setVal(next);
     try { localStorage.setItem(key, JSON.stringify(next)); } catch {}
+    cloudPush(key, next); // also save to the cloud (does nothing if cloud isn't set up / not signed in)
   };
+  // When another device changes this value, the cloud layer hands it to us here.
+  useEffect(() => cloudSubscribe(key, (nv) => { valRef.current = nv; setVal(nv); }), [key]);
   return [val, set];
 }
 
@@ -2554,6 +2564,43 @@ function RecurringManager({ recurring, setRecurring, accounts, categories }) {
 }
 
 // ─── SETTINGS (bottom sheet, opened from Home gear icon) ──────────────────────
+// ─── CLOUD ACCOUNT CARD (Settings → Account & Sync) ──────────────────────────
+function CloudAccountCard({ status }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const line = status.error
+    ? { t: "⚠️ " + status.error, c: T.expense }
+    : status.unsynced > 0
+      ? { t: `⏳ ${status.unsynced} item${status.unsynced>1?"s":""} waiting to upload${status.online?"":" (you're offline)"}`, c: T.inkSoft }
+      : status.online
+        ? { t: "✅ All changes are saved to the cloud", c: "#1E8E5A" }
+        : { t: "📴 Offline. Changes are saved on this device and will upload later", c: T.inkSoft };
+  return (
+    <div>
+      <div style={{fontSize:12,color:T.inkSoft,marginBottom:2}}>Signed in as</div>
+      <div style={{fontSize:14,fontWeight:700,color:T.ink,marginBottom:10,wordBreak:"break-all"}}>{status.email||"—"}</div>
+      <div style={{fontSize:13,color:line.c,marginBottom:10,lineHeight:1.4}}>{line.t}</div>
+      <div style={{fontSize:12,color:T.inkSoft,marginBottom:14,lineHeight:1.5}}>
+        Sign in with this same email on your other phone or computer to see the same data. PIN lock stays separate on each device.
+      </div>
+      {!confirming ? (
+        <FBtn onClick={()=>setConfirming(true)} outline color={T.expense} style={{width:"100%",padding:"11px"}}>Sign out</FBtn>
+      ) : (
+        <div>
+          <div style={{fontSize:12,color:T.ink,marginBottom:10,lineHeight:1.5}}>
+            Sign out? MoneyMate data will be removed from this device (it stays safe in the cloud).
+            {status.unsynced>0 && <b style={{color:T.expense}}> {status.unsynced} change(s) are not uploaded yet and could be lost.</b>}
+          </div>
+          <div style={{display:"flex",gap:8}}>
+            <FBtn onClick={()=>setConfirming(false)} outline color={T.teal500} style={{flex:1,padding:"11px"}}>Cancel</FBtn>
+            <FBtn onClick={async()=>{setBusy(true);await signOutUser();}} bg={G.expense} style={{flex:1,padding:"11px",opacity:busy?0.6:1}}>{busy?"Signing out…":"Yes, sign out"}</FBtn>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SettingsSheet({
   open, onClose,
   monthlyHistory, setMonthlyHistory,
@@ -2578,6 +2625,8 @@ function SettingsSheet({
 }) {
   const [section, setSection]       = useState(null);
   const [subSection, setSubSection] = useState(null);
+  const [cloudSt, setCloudSt] = useState({signedIn:false,email:null,online:true,unsynced:0,error:null});
+  useEffect(() => (cloudConfigured && cloudReady) ? subscribeStatus(setCloudSt) : undefined, []);
   const [showPinSet, setShowPinSet] = useState(false);
   const [mcTemp, setMcTemp]         = useState("");
   const [daTemp, setDaTemp]         = useState("");
@@ -2973,12 +3022,20 @@ function SettingsSheet({
           </div>
         )}
 
+        {/* ── ACCOUNT & SYNC ── */}
+        {cloudConfigured && cloudReady && cloudSt.signedIn && (<>
+          {menuRow("☁️","Account & Sync", cloudSt.error?"Problem. Tap to see":cloudSt.unsynced>0?"Waiting to upload…":"Synced · "+(cloudSt.email||""), "cloud")}
+          {section==="cloud" && (
+            <div onClick={e=>e.stopPropagation()} style={card}><CloudAccountCard status={cloudSt}/></div>
+          )}
+        </>)}
+
         {/* ── BACKUP ── */}
         {menuRow("💾","Backup","Export or restore your data", "backup")}
         {section==="backup" && (
           <div onClick={e=>e.stopPropagation()} style={card}>
             <div style={{fontSize:13,color:T.inkSoft,marginBottom:14,lineHeight:1.5}}>
-              Exports save a file to your device's Downloads folder. Nothing is uploaded anywhere.
+              Exports save a file to your device's Downloads folder. This is separate from your cloud sync and is a good extra copy.
             </div>
 
             <div style={{fontSize:12,fontWeight:700,color:T.ink,marginBottom:8}}>Export</div>
@@ -2994,7 +3051,7 @@ function SettingsSheet({
               <input type="file" accept="application/json" onChange={restoreBackup} style={{display:"none"}}/>
             </label>
             <div style={{fontSize:11,color:T.inkSoft,marginTop:6}}>
-              Restoring a full backup replaces your current transactions, loans, accounts, and settings (PIN is not included).
+              Restoring a full backup replaces your current transactions, loans, accounts, and settings (PIN is not included). If you're signed in, the restored data also replaces your cloud copy.
             </div>
 
             {backupMsg && (
